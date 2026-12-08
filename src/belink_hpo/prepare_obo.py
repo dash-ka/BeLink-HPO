@@ -12,7 +12,9 @@ Writes to the output directory:
                            re-ranker and to `belink-hpo build-dataset`
     statistics_kb.json     counts
 
-Every synonym is written as "synonym (preferred name)" and every preferred name as
+By default only Phenotypic abnormality (HP:0000118) and its is_a descendants are kept
+(--root; "all" keeps every term), so the index holds no modes of inheritance, clinical modifiers,
+onsets or frequencies. Every synonym is written as "synonym (preferred name)" and every preferred name as
 "preferred name (longest synonym)", so that no two concepts share a name. Obsolete terms
 and the root term "All" are skipped. The file name must be the ontology prefix (hp.obo):
 terms whose id does not contain it are treated as external and skipped. If the file does
@@ -185,6 +187,29 @@ def load_obo(path_to_obo_file, cache_obo=True):
     return manual_parse_obo(path)
 
 
+PHENOTYPIC_ABNORMALITY = "HP:0000118"
+
+
+def restrict_to_branch(onto: dict, root: str) -> dict:
+    """Keep `root` and its is_a descendants. Ids in `onto` are lower case; `root` may be either."""
+    root = root.strip().lower()
+    if root not in onto:
+        raise SystemExit(f"--root {root.upper()} is not a term of the ontology (use --root all to keep every term)")
+    children = defaultdict(list)
+    for cui, entry in onto.items():
+        for parent in json.loads(entry["is_a"]):
+            children[parent["id"]].append(cui)
+    branch, todo = {root}, [root]
+    while todo:
+        for child in children[todo.pop()]:
+            if child not in branch:
+                branch.add(child)
+                todo.append(child)
+    kept = {cui: entry for cui, entry in onto.items() if cui in branch}
+    print(f"Kept {len(kept)} of {len(onto)} terms: {root.upper()} and its descendants")
+    return kept
+
+
 def get_name2cuis_mapping(kb: dict) -> tuple:
 
     alt_ids2cui, new_kb = dict(), dict()
@@ -304,6 +329,9 @@ def parse_args(argv=None):
     parser.add_argument("--output_dir", type=str,
                         default="obo_ontology", 
                         help="Path of output directory")
+    parser.add_argument("--root", type=str, default=PHENOTYPIC_ABNORMALITY,
+                        help="Keep only this term and its is_a descendants (default HP:0000118, "
+                             "Phenotypic abnormality); 'all' keeps every term")
     parser.add_argument("--cache_obo", action="store_true", 
                         help="Whether to save .obo to disk after download. Default: False.")
     
@@ -318,6 +346,8 @@ def main(argv=None):
 
     # down(load) and parse the .obo file 
     onto = load_obo(filepath, cache_obo=args.cache_obo)
+    if args.root.strip().lower() not in ("all", "none", ""):
+        onto = restrict_to_branch(onto, args.root)
 
     # disambigate ontology aliases -> final terminology
     name2cui, new_kb, alt_ids2cui = get_name2cuis_mapping(onto)
