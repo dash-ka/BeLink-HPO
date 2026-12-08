@@ -117,7 +117,8 @@ def test_prepare_obo_command(tmp_path):
         "[Term]\nid: HP:0000002\nname: Old thing\nis_obsolete: true\n",
         encoding="utf-8",
     )
-    cli.main(["prepare-obo", "--ontology_path", str(tmp_path / "hp.obo"), "--output_dir", str(tmp_path / "index")])
+    cli.main(["prepare-obo", "--ontology_path", str(tmp_path / "hp.obo"), "--output_dir", str(tmp_path / "index"),
+              "--root", "all"])
     with gzip.open(tmp_path / "index" / "terminology.json.gz", "rt", encoding="utf-8") as f:
         names = json.load(f)
     assert names == [
@@ -186,3 +187,23 @@ def test_linker_expands_only_missing_standard_names():
     linker = HPOLinker(Retriever(), Reranker(), expander=lambda mention, context: mention.upper())
     linker.link_batch([{"context": "c", "mention": "a"}, {"context": "c", "mention": "b", "standard_name": "given"}])
     assert seen["names"] == ["A", "given"]
+
+
+def test_prepare_obo_keeps_phenotypic_abnormality_by_default(tmp_path):
+    import json
+
+    from belink_hpo import cli
+
+    (tmp_path / "hp.obo").write_text(
+        "format-version: 1.2\n\n"
+        "[Term]\nid: HP:0000001\nname: All\n\n"
+        "[Term]\nid: HP:0000118\nname: Phenotypic abnormality\nis_a: HP:0000001 ! All\n\n"
+        "[Term]\nid: HP:0040064\nname: Abnormality of limbs\nis_a: HP:0000118 ! Phenotypic abnormality\n\n"
+        "[Term]\nid: HP:0001831\nname: Short toe\nis_a: HP:0040064 ! Abnormality of limbs\n\n"
+        "[Term]\nid: HP:0012823\nname: Clinical modifier\nis_a: HP:0000001 ! All\n\n"
+        "[Term]\nid: HP:0003676\nname: Progressive\nis_a: HP:0012823 ! Clinical modifier\n",
+        encoding="utf-8",
+    )
+    cli.main(["prepare-obo", "--ontology_path", str(tmp_path / "hp.obo"), "--output_dir", str(tmp_path / "index")])
+    preferred = json.loads((tmp_path / "index" / "preferred_names.json").read_text(encoding="utf-8"))
+    assert set(preferred) == {"HP:0000118", "HP:0040064", "HP:0001831"}
